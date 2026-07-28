@@ -1,42 +1,72 @@
 import axios from 'axios';
-
-const API_BASE = 'http://localhost:8080';
+import { API_BASE_URL, AUTH_TOKEN_KEY } from '../config/constants';
 
 const api = axios.create({
-  baseURL: API_BASE,
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+let onUnauthorized = null;
+
+export function setUnauthorizedHandler(handler) {
+  onUnauthorized = handler;
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const url = error.config?.url || '';
+    const isAuthEndpoint =
+      url.includes('/auth/login') || url.includes('/auth/register');
+
+    if (status === 401 && !isAuthEndpoint && onUnauthorized) {
+      onUnauthorized();
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+// Auth
+export const login = (username, password) =>
+  api.post('/auth/login', { username, password });
+
+export const register = (username, password) =>
+  api.post('/auth/register', { username, password });
+
+export const getMe = () => api.get('/auth/me');
 
 // 1. Get a random cat for swiping
-// userId hard coded as 1 for testing; adjust as needed
-//todo: how can I get the userId dynamically? I NEED REGISTER/LOGIN FLOW
-export const getRandomCat = () => api.get('/home/6953c96fbf0e92dc15c254a3/next'); // Example endpoint
+export const getRandomCat = () => api.get('/home/me/next');
 
 // 2. Like a cat
-export const sendLike = (catId) => api.post(`/home/6953c96fbf0e92dc15c254a3/like/${catId}`); // Example
+export const sendLike = (catId) => api.post(`/home/me/like/${catId}`);
 
 // 3. Dislike a cat
-export const sendDislike = (catId) => api.post(`/home/6953c96fbf0e92dc15c254a3/dislike/${catId}`); // Example
+export const sendDislike = (catId) => api.post(`/home/me/dislike/${catId}`);
 
 // 4. Get all matches
-export const getMatches = () => api.get('/matches/6953c96fbf0e92dc15c254a3'); // Example
+export const getMatches = () => api.get('/matches/me');
+
+// Cat helpers
+export const getCatById = (catId) => api.get(`/cat/${catId}`);
+export const getMyCat = () => api.get('/cat/me');
 
 // 5. Send message to a match (triggers Ollama)
-// CHECK YOUR ConversationController FOR EXACT ENDPOINT!
-export const sendMessage = (newMessage) => {
-  // Common patterns - CHECK SWAGGER:
-  // Pattern 1: /conversations/{id}/message
-  // Pattern 2: /matches/{id}/chat
-  // Pattern 3: /chat/{matchId}
-
-  return api.put(`/conversations/${newMessage.targetedProfile}`, {
-    message: newMessage.messageText,
-    authorId: newMessage.authorId,
-    targetId: newMessage.targetedProfile
-  });
-};
+// Backend expects: PUT /conversations/{conversationId} with body { messageText, authorId, targetedProfile }
+export const sendMessage = ({ conversationId, messageText, authorId, targetedProfile }) =>
+  api.put(`/conversations/${conversationId}`, { messageText, authorId, targetedProfile });
 
 export default api;
